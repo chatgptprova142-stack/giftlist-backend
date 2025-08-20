@@ -23,44 +23,69 @@ app.use('/api/', limiter);
 const USER_AGENTS = [
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
   'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-  'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
+  'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/121.0.0.0 Safari/537.36',
+  'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/121.0.0.0 Safari/537.36'
 ];
 
-// Selettori CSS per i prezzi sui siti più comuni
+// Selettori CSS per i prezzi sui siti più comuni - AGGIORNATI 2024
 const PRICE_SELECTORS = {
   'amazon.it': [
     '.a-price-whole',
     '.a-offscreen',
     '#price_inside_buybox',
-    '.a-price .a-offscreen'
+    '.a-price .a-offscreen',
+    '[data-a-price-amount]',
+    '.a-price-range .a-offscreen',
+    '#apex_desktop .a-offscreen',
+    '[data-testid="price-value"]',
+    '.a-price-symbol + .a-price-whole',
+    '#corePrice_feature_div .a-offscreen',
+    '.a-price-fraction',
+    '#priceblock_dealprice',
+    '#priceblock_ourprice'
   ],
   'amazon.com': [
     '.a-price-whole',
     '.a-offscreen',
-    '#price_inside_buybox'
+    '#price_inside_buybox',
+    '[data-a-price-amount]'
   ],
   'zalando.it': [
     '[data-testid="price"]',
     '.sDq_FX',
-    '.price'
+    '.price',
+    '[data-testid="price-current"]'
   ],
   'mediaworld.it': [
     '.price-current',
     '.price-value',
-    '.price'
+    '.price',
+    '[data-testid="price"]',
+    '.product-price'
   ],
   'unieuro.it': [
     '.price-current',
-    '.price'
+    '.price',
+    '.product-price',
+    '[data-testid="price"]'
   ],
   'euronics.it': [
     '.price',
-    '.current-price'
+    '.current-price',
+    '.product-price'
   ],
   'ebay.it': [
     '.u-flL.condText',
     '.x-price-primary',
-    '#price .notranslate'
+    '#price .notranslate',
+    '[data-testid="price"]'
+  ],
+  'eprice.it': [
+    '.price',
+    '.current-price',
+    '.product-price',
+    '[data-testid="price"]'
   ]
 };
 
@@ -79,61 +104,121 @@ const getDomain = (url) => {
   }
 };
 
-// Estrazione con Cheerio (veloce, per HTML statico)
+// 🆕 ESTRAZIONE MIGLIORATA con Cheerio (veloce, per HTML statico)
 const extractPriceWithCheerio = async (url) => {
   try {
     const domain = getDomain(url);
     const selectors = PRICE_SELECTORS[domain] || ['.price', '[class*="price"]', '[id*="price"]'];
     
+    console.log(`🔍 Tentativo Cheerio per ${domain}`);
+    
+    // 🆕 HEADERS MIGLIORATI per bypassare le protezioni
+    const headers = {
+      'User-Agent': getRandomUserAgent(),
+      'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7',
+      'Accept-Language': 'it-IT,it;q=0.9,en-US;q=0.8,en;q=0.7',
+      'Accept-Encoding': 'gzip, deflate, br, zstd',
+      'Connection': 'keep-alive',
+      'Upgrade-Insecure-Requests': '1',
+      'Sec-Fetch-Dest': 'document',
+      'Sec-Fetch-Mode': 'navigate',
+      'Sec-Fetch-Site': 'none',
+      'Sec-Fetch-User': '?1',
+      'Cache-Control': 'max-age=0',
+      'sec-ch-ua': '"Google Chrome";v="120", "Chromium";v="120", "Not_A Brand";v="99"',
+      'sec-ch-ua-mobile': '?0',
+      'sec-ch-ua-platform': '"Windows"'
+    };
+
+    // 🆕 AGGIUNGI REFERER per Amazon
+    if (domain.includes('amazon')) {
+      headers['Referer'] = 'https://www.google.com/';
+      console.log(`🎯 Usando referer Google per Amazon`);
+    }
+
     const response = await fetch(url, {
-      headers: {
-        'User-Agent': getRandomUserAgent(),
-        'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-        'Accept-Language': 'it-IT,it;q=0.8,en-US;q=0.5,en;q=0.3',
-        'Accept-Encoding': 'gzip, deflate',
-        'Connection': 'keep-alive',
-        'Upgrade-Insecure-Requests': '1',
-      }
+      headers: headers,
+      redirect: 'follow'
     });
 
+    console.log(`📋 Response status: ${response.status} per ${domain}`);
+
     if (!response.ok) {
+      console.log(`❌ HTTP Error ${response.status} per ${domain}`);
       throw new Error(`HTTP ${response.status}`);
     }
 
     const html = await response.text();
+    console.log(`📄 HTML ricevuto: ${html.length} caratteri da ${domain}`);
+    
     const $ = cheerio.load(html);
     
-    // Prova tutti i selettori per questo dominio
+    // 🆕 SELETTORI SPECIFICI per Amazon
+    if (domain.includes('amazon')) {
+      console.log(`🎯 Usando selettori Amazon specifici per ${domain}`);
+      
+      const amazonSelectors = PRICE_SELECTORS[domain];
+      for (const selector of amazonSelectors) {
+        const priceElement = $(selector).first();
+        if (priceElement.length > 0) {
+          let priceText = priceElement.text().trim();
+          console.log(`💰 Amazon - Trovato con selettore ${selector}: "${priceText}"`);
+          
+          const price = extractNumberFromPrice(priceText);
+          if (price && price > 0) {
+            console.log(`✅ Amazon - Prezzo estratto: €${price}`);
+            return {
+              price: price,
+              currency: 'EUR',
+              source: domain,
+              method: 'cheerio',
+              originalText: priceText,
+              selector: selector
+            };
+          }
+        }
+      }
+    }
+    
+    // Prova tutti i selettori per questo dominio (fallback)
+    console.log(`🔄 Tentativo con selettori generici per ${domain}`);
     for (const selector of selectors) {
       const priceElement = $(selector).first();
       if (priceElement.length > 0) {
         let priceText = priceElement.text().trim();
+        console.log(`💰 Generico - Trovato con selettore ${selector}: "${priceText}"`);
         
-        // Pulizia del testo del prezzo
         const price = extractNumberFromPrice(priceText);
         if (price && price > 0) {
+          console.log(`✅ Generico - Prezzo estratto: €${price} da ${domain}`);
           return {
             price: price,
             currency: 'EUR',
             source: domain,
             method: 'cheerio',
-            originalText: priceText
+            originalText: priceText,
+            selector: selector
           };
         }
       }
     }
     
+    console.log(`❌ Nessun prezzo trovato con Cheerio per ${domain}`);
     return null;
+    
   } catch (error) {
-    console.error('Errore Cheerio:', error.message);
+    console.error(`❌ Errore Cheerio per ${url}:`, error.message);
     return null;
   }
 };
 
-// Estrazione con Puppeteer (più lenta, per contenuto dinamico)
+// 🆕 ESTRAZIONE MIGLIORATA con Puppeteer (più lenta, per contenuto dinamico)
 const extractPriceWithPuppeteer = async (url) => {
   let browser = null;
   try {
+    const domain = getDomain(url);
+    console.log(`🤖 Tentativo Puppeteer per ${domain}`);
+
     browser = await puppeteer.launch({
       headless: 'new',
       args: [
@@ -144,14 +229,51 @@ const extractPriceWithPuppeteer = async (url) => {
         '--no-first-run',
         '--no-zygote',
         '--single-process',
-        '--disable-gpu'
+        '--disable-gpu',
+        // 🆕 Argomenti aggiuntivi per bypassare bot detection
+        '--disable-blink-features=AutomationControlled',
+        '--disable-features=VizDisplayCompositor',
+        '--disable-web-security',
+        '--disable-features=TranslateUI',
+        '--disable-extensions',
+        '--disable-plugins'
       ]
     });
 
     const page = await browser.newPage();
+    
+    // 🆕 NASCONDE CHE È PUPPETEER
+    await page.evaluateOnNewDocument(() => {
+      Object.defineProperty(navigator, 'webdriver', {
+        get: () => undefined,
+      });
+      
+      // Remove the default puppeteer user agent
+      delete navigator.__proto__.webdriver;
+      
+      // Mock languages and plugins
+      Object.defineProperty(navigator, 'languages', {
+        get: () => ['it-IT', 'it', 'en-US', 'en'],
+      });
+      
+      Object.defineProperty(navigator, 'plugins', {
+        get: () => [1, 2, 3, 4, 5],
+      });
+    });
+
     await page.setUserAgent(getRandomUserAgent());
     
-    // Blocca immagini e CSS per velocità
+    // 🆕 HEADERS EXTRA per Puppeteer
+    await page.setExtraHTTPHeaders({
+      'Accept-Language': 'it-IT,it;q=0.9,en-US;q=0.8,en;q=0.7',
+      'Accept-Encoding': 'gzip, deflate, br',
+      'Cache-Control': 'max-age=0',
+      'sec-ch-ua': '"Google Chrome";v="120", "Chromium";v="120", "Not_A Brand";v="99"',
+      'sec-ch-ua-mobile': '?0',
+      'sec-ch-ua-platform': '"Windows"'
+    });
+    
+    // Blocca immagini e CSS per velocità 
     await page.setRequestInterception(true);
     page.on('request', (req) => {
       if (req.resourceType() === 'stylesheet' || req.resourceType() === 'image') {
@@ -161,36 +283,45 @@ const extractPriceWithPuppeteer = async (url) => {
       }
     });
 
-    await page.goto(url, { waitUntil: 'networkidle0', timeout: 15000 });
+    console.log(`🚀 Puppeteer navigando verso ${url}`);
+    await page.goto(url, { waitUntil: 'networkidle0', timeout: 20000 });
     
-    const domain = getDomain(url);
+    // 🆕 ASPETTA UN PO' per il contenuto dinamico
+    await page.waitForTimeout(2000);
+    
     const selectors = PRICE_SELECTORS[domain] || ['.price', '[class*="price"]', '[id*="price"]'];
     
     // Prova tutti i selettori
     for (const selector of selectors) {
       try {
-        await page.waitForSelector(selector, { timeout: 3000 });
+        console.log(`🎯 Puppeteer tentativo selettore: ${selector}`);
+        await page.waitForSelector(selector, { timeout: 5000 });
         const priceText = await page.$eval(selector, el => el.textContent.trim());
+        console.log(`💰 Puppeteer trovato: "${priceText}" con ${selector}`);
         
         const price = extractNumberFromPrice(priceText);
         if (price && price > 0) {
+          console.log(`✅ Puppeteer successo: €${price} da ${domain}`);
           return {
             price: price,
             currency: 'EUR',
             source: domain,
             method: 'puppeteer',
-            originalText: priceText
+            originalText: priceText,
+            selector: selector
           };
         }
-      } catch {
-        // Selettore non trovato, prova il prossimo
+      } catch (selectorError) {
+        console.log(`⏭️ Selettore ${selector} non trovato, continuo...`);
         continue;
       }
     }
     
+    console.log(`❌ Nessun prezzo trovato con Puppeteer per ${domain}`);
     return null;
+    
   } catch (error) {
-    console.error('Errore Puppeteer:', error.message);
+    console.error(`❌ Errore Puppeteer per ${url}:`, error.message);
     return null;
   } finally {
     if (browser) {
@@ -199,39 +330,61 @@ const extractPriceWithPuppeteer = async (url) => {
   }
 };
 
-// Funzione per estrarre numero dal testo del prezzo
+// Funzione per estrarre numero dal testo del prezzo - MIGLIORATA
 const extractNumberFromPrice = (text) => {
   if (!text) return null;
   
+  console.log(`🔢 Parsing prezzo: "${text}"`);
+  
   // Rimuovi tutto eccetto numeri, virgole e punti
   let cleaned = text.replace(/[^\d,.\s]/g, '');
+  cleaned = cleaned.trim();
   
-  // Pattern comuni per prezzi italiani
+  console.log(`🧹 Testo pulito: "${cleaned}"`);
+  
+  // Pattern comuni per prezzi italiani ed europei
   const patterns = [
-    /(\d{1,3}(?:\.\d{3})*),(\d{2})/,  // 1.234,56
-    /(\d+),(\d{2})/,                   // 123,45
-    /(\d+)\.(\d{2})/,                  // 123.45 (formato US)
-    /(\d+)/                            // 123 (senza decimali)
+    /(\d{1,3}(?:\.\d{3})*),(\d{2})/,  // 1.234,56 (formato IT)
+    /(\d+),(\d{2})/,                   // 123,45 (formato IT)
+    /(\d+)\.(\d{2})$/,                 // 123.45 (formato US finale)
+    /(\d{1,3}(?:,\d{3})*).(\d{2})/,   // 1,234.56 (formato US)
+    /(\d+)/                            // 123 (solo numero intero)
   ];
   
   for (const pattern of patterns) {
     const match = cleaned.match(pattern);
     if (match) {
-      if (pattern.source.includes(',')) {
-        // Formato italiano: sostituisci punti e usa virgola come decimale
+      console.log(`🎯 Pattern match: ${pattern.source} -> ${match[0]}`);
+      
+      if (pattern.source.includes(',') && pattern.source.includes('(\\\\.\\\\d{3})')) {
+        // Formato italiano con migliaia: 1.234,56
         const euros = match[1].replace(/\./g, '');
         const cents = match[2] || '00';
-        return parseFloat(`${euros}.${cents}`);
-      } else if (pattern.source.includes('\\.')) {
-        // Formato US con punto decimale
-        return parseFloat(match[0]);
-      } else {
+        const result = parseFloat(`${euros}.${cents}`);
+        console.log(`💰 Prezzo formato IT: €${result}`);
+        return result;
+      } else if (pattern.source.includes(',') && !pattern.source.includes('\\\\.')) {
+        // Formato italiano semplice: 123,45
+        const euros = match[1];
+        const cents = match[2] || '00';
+        const result = parseFloat(`${euros}.${cents}`);
+        console.log(`💰 Prezzo formato IT semplice: €${result}`);
+        return result;
+      } else if (pattern.source.includes('\\\\.') && pattern.source.includes('$')) {
+        // Formato US con punto decimale finale
+        const result = parseFloat(match[0]);
+        console.log(`💰 Prezzo formato US: €${result}`);
+        return result;
+      } else if (pattern.source === '(\\\\d+)') {
         // Solo numero intero
-        return parseInt(match[1]);
+        const result = parseInt(match[1]);
+        console.log(`💰 Prezzo intero: €${result}`);
+        return result;
       }
     }
   }
   
+  console.log(`❌ Nessun pattern match per: "${text}"`);
   return null;
 };
 
@@ -248,6 +401,7 @@ app.post('/api/extract-price', async (req, res) => {
     const cacheKey = `price_${url}`;
     const cached = cache.get(cacheKey);
     if (cached) {
+      console.log(`💾 Cache hit per: ${url}`);
       return res.json({
         ...cached,
         cached: true,
@@ -255,18 +409,20 @@ app.post('/api/extract-price', async (req, res) => {
       });
     }
     
-    console.log(`Estrazione prezzo per: ${url}`);
+    console.log(`🚀 === INIZIO ESTRAZIONE PER: ${url} ===`);
     
     // Prova prima con Cheerio (più veloce)
     let result = await extractPriceWithCheerio(url);
     
     // Se fallisce, prova con Puppeteer
     if (!result) {
-      console.log('Cheerio fallito, provo con Puppeteer...');
+      console.log('❌ Cheerio fallito, provo con Puppeteer...');
       result = await extractPriceWithPuppeteer(url);
     }
     
     if (result) {
+      console.log(`🎉 SUCCESSO! Prezzo trovato: €${result.price} con metodo ${result.method}`);
+      
       // Salva in cache
       cache.set(cacheKey, result);
       
@@ -276,18 +432,22 @@ app.post('/api/extract-price', async (req, res) => {
         timestamp: new Date().toISOString()
       });
     } else {
+      console.log(`❌ FALLIMENTO TOTALE per: ${url}`);
+      
       res.status(404).json({
         error: 'Prezzo non trovato',
         message: 'Impossibile estrarre il prezzo da questo URL',
-        url: url
+        url: url,
+        suggestion: 'Prova con un URL di Amazon o un altro e-commerce supportato'
       });
     }
     
   } catch (error) {
-    console.error('Errore generale:', error);
+    console.error('❌ Errore generale:', error);
     res.status(500).json({
       error: 'Errore interno del server',
-      message: error.message
+      message: error.message,
+      stack: process.env.NODE_ENV === 'development' ? error.stack : undefined
     });
   }
 });
@@ -298,7 +458,8 @@ app.get('/api/supported-sites', (req, res) => {
   res.json({
     sites: supportedSites,
     count: supportedSites.length,
-    note: 'Il sistema prova comunque su tutti i siti, questi sono solo ottimizzati'
+    note: 'Il sistema prova comunque su tutti i siti, questi sono solo ottimizzati',
+    last_updated: '2025-01-24'
   });
 });
 
@@ -307,35 +468,83 @@ app.get('/api/health', (req, res) => {
   res.json({
     status: 'OK',
     timestamp: new Date().toISOString(),
-    cache_keys: cache.keys().length
+    cache_keys: cache.keys().length,
+    version: '2.0.0',
+    improvements: 'Enhanced headers, anti-bot detection, better selectors'
   });
 });
 
-// Endpoint per testare estrazione
+// 🆕 ENDPOINT per testare estrazione con debug completo
 app.post('/api/test-extraction', async (req, res) => {
   const { url } = req.body;
   
+  if (!url) {
+    return res.status(400).json({ error: 'URL richiesto' });
+  }
+  
+  console.log(`🧪 TEST MODE per: ${url}`);
+  
   try {
+    const startTime = Date.now();
+    
+    console.log(`⏱️ Avvio test Cheerio...`);
+    const cheerioStart = Date.now();
     const cheerioResult = await extractPriceWithCheerio(url);
+    const cheerioTime = Date.now() - cheerioStart;
+    
+    console.log(`⏱️ Avvio test Puppeteer...`);
+    const puppeteerStart = Date.now();
     const puppeteerResult = await extractPriceWithPuppeteer(url);
+    const puppeteerTime = Date.now() - puppeteerStart;
+    
+    const totalTime = Date.now() - startTime;
     
     res.json({
       url,
-      cheerio: cheerioResult,
-      puppeteer: puppeteerResult,
-      recommendation: cheerioResult ? 'cheerio' : puppeteerResult ? 'puppeteer' : 'failed'
+      domain: getDomain(url),
+      results: {
+        cheerio: {
+          result: cheerioResult,
+          time_ms: cheerioTime,
+          success: !!cheerioResult
+        },
+        puppeteer: {
+          result: puppeteerResult,
+          time_ms: puppeteerTime,
+          success: !!puppeteerResult
+        }
+      },
+      recommendation: cheerioResult ? 'cheerio' : puppeteerResult ? 'puppeteer' : 'failed',
+      total_time_ms: totalTime,
+      test_timestamp: new Date().toISOString()
     });
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    res.status(500).json({ 
+      error: error.message,
+      url: url,
+      test_timestamp: new Date().toISOString()
+    });
   }
+});
+
+// 🆕 ENDPOINT per clear cache (utile per testing)
+app.post('/api/clear-cache', (req, res) => {
+  const keys = cache.keys();
+  cache.flushAll();
+  res.json({
+    message: 'Cache svuotata',
+    cleared_keys: keys.length,
+    timestamp: new Date().toISOString()
+  });
 });
 
 const PORT = process.env.PORT || 3001;
 app.listen(PORT, () => {
-  console.log(`Server di estrazione prezzi avviato sulla porta ${PORT}`);
-  console.log(`Cache TTL: 24 ore`);
-  console.log(`Rate limit: 100 richieste / 15 minuti per IP`);
+  console.log(`🚀 Server di estrazione prezzi v2.0 avviato sulla porta ${PORT}`);
+  console.log(`💾 Cache TTL: 24 ore`);
+  console.log(`🛡️ Rate limit: 100 richieste / 15 minuti per IP`);
+  console.log(`🔧 Miglioramenti: Headers avanzati, anti-bot detection, selettori 2024`);
+  console.log(`📊 Siti supportati: ${Object.keys(PRICE_SELECTORS).length}`);
 });
-
 
 module.exports = app;
