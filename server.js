@@ -332,9 +332,10 @@ app.post('/api/test-extraction', async (req, res) => {
 
 const PORT = process.env.PORT || 3001;
 app.listen(PORT, () => {
-  console.log(`🚀 Server di estrazione prezzi avviato sulla porta ${PORT}`);
-  console.log(`📊 Cache TTL: 24 ore`);
-  console.log(`🛡️ Rate limit: 100 richieste / 15 minuti per IP`);
+  console.log(`Server di estrazione prezzi avviato sulla porta ${PORT}`);
+  console.log(`Cache TTL: 24 ore`);
+  console.log(`Rate limit: 100 richieste / 15 minuti per IP`);
 });
+
 
 module.exports = app;
